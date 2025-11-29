@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Настольная игра — История России (демо)</title>
+<style>
+  :root{
+    --board-bg: #f5e6c9;
+    --cell-bg: #f0d9a7;
+    --cell-border: #c19b6b;
+    --accent: #8b5e3c;
+    --token-size: 28px;
+    font-family: "Helvetica Neue", Arial, sans-serif;
+  }
+  body{ margin:0; padding:20px; background: linear-gradient(180deg,#efe9e0,#e2d9c7); color:#2b2b2b; }
+  .wrap{ max-width:1100px; margin:0 auto; display:flex; gap:20px; align-items:flex-start; }
+  .board {
+    background: linear-gradient(180deg,var(--board-bg),#eedfbf);
+    padding:18px; border-radius:10px; box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+    width: 780px;
+  }
+  .board-title{ font-size:26px; font-weight:700; color:var(--accent); text-align:center; margin-bottom:6px;}
+  .board-grid{
+    position:relative;
+    width: 740px;
+    height: 520px;
+    margin: 10px auto;
+    background: repeating-linear-gradient(45deg,#fff0 0 100px, rgba(0,0,0,0.01) 100px 200px);
+    border-radius:6px;
+    padding:12px;
+    box-sizing:border-box;
+  }
+  /* We'll draw a simple rectangular track using absolute positioned cells */
+  .cell{
+    width: 80px; height: 80px;
+    box-sizing:border-box;
+    border-radius:6px;
+    background: var(--cell-bg);
+    border: 3px solid rgba(193,155,107,0.6);
+    position:absolute;
+    display:flex; align-items:center; justify-content:center;
+    font-weight:700; color:var(--accent); text-align:center; padding:6px;
+  }
+  .cell.question{ background: #f7efe3; box-shadow: inset 0 0 0 3px rgba(139,94,60,0.04);}
+  .cell.start{ background:#dfeadf; color:#2b6b3b; }
+  .cell.finish{ background:#f4dada; color:#7b2b2b;}
+  .cell.small{ width:64px; height:64px; font-size:12px;}
+  /* controls */
+  .panel{ width:300px; }
+  .card{ background:#fff; border-radius:8px; padding:14px; box-shadow:0 6px 18px rgba(0,0,0,0.08); }
+  .btn{ display:inline-block; background:var(--accent); color:#fff; padding:10px 14px; border-radius:8px; text-decoration:none; cursor:pointer; border:none; font-weight:700; }
+  .btn:active{ transform:translateY(1px); }
+  .dice{ font-size:20px; font-weight:900; display:inline-block; min-width:44px; text-align:center; background:#fff; padding:8px 10px; border-radius:6px; margin-left:8px; border:1px solid #ddd;}
+  .tokens{ margin-top:12px; display:flex; gap:8px; }
+  .token{
+    width:var(--token-size); height:var(--token-size); border-radius:50%;
+    display:inline-block; box-shadow:0 3px 8px rgba(0,0,0,0.18); border:3px solid #fff; transform:translateY(0);
+  }
+  .token.red{ background:#d84b4b; }
+  .token.green{ background:#3ea85b; }
+  .log{ margin-top:12px; font-size:14px; color:#444; max-height:220px; overflow:auto; padding-right:6px; }
+  /* player label */
+  .player-row{ display:flex; gap:12px; align-items:center; margin-top:8px;}
+  .score{ font-weight:700; color:var(--accent); }
+  /* modal */
+  .modal-back{ position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,0.45); z-index:2000; }
+  .modal{ background:#fff; width:520px; max-width:94%; border-radius:10px; padding:18px; box-shadow:0 20px 60px rgba(0,0,0,0.25); }
+  .modal h3{ margin:0 0 8px 0; color:var(--accent); }
+  .modal .answer{ width:100%; padding:8px; border-radius:6px; border:1px solid #ddd; margin-top:10px; box-sizing:border-box; }
+  .muted{ color:#666; font-size:13px; margin-top:6px; }
+  .smallbtn{ padding:6px 10px; border-radius:8px; border:none; background:#eee; cursor:pointer; }
+  footer{ text-align:center; margin-top:12px; color:#666; font-size:13px;}
+  .board-legend{ margin-top:10px; font-size:13px; color:#5f4b3a; }
+  /* token absolute positioning helper */
+  .piece{ position:absolute; width:var(--token-size); height:var(--token-size); border-radius:50%; transform:translate(-50%,-50%); pointer-events:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="board card">
+    <div class="board-title">Эпоха дворцовых переворотов — настольная викторина</div>
+    <div class="board-grid" id="boardGrid" aria-hidden="false">
+      <!-- cells will be injected by JS -->
+      <!-- moving pieces -->
+      <div id="piece-0" class="piece" style="left:40px; top:40px;">
+        <div class="token green"></div>
+      </div>
+      <div id="piece-1" class="piece" style="left:40px; top:74px;">
+        <div class="token red"></div>
+      </div>
+    </div>
+    <div class="board-legend">
+      <span style="display:inline-block;width:14px;height:14px;background:#f7efe3;border-radius:3px;margin-right:6px;border:1px solid #ddd;"></span>
+      Клетки с вопросами — квизы. <strong>Если два игрока на одной клетке — историческая битва.</strong>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-weight:900; font-size:16px;">Ход игрока: <span id="currentPlayer">Игрок 1 (зелёный)</span></div>
+          <div class="muted">Цель: проходить клетки, отвечать на вопросы и побеждать в баталиях</div>
+        </div>
+        <div>
+          <button id="rollBtn" class="btn">Бросить кубик</button>
+          <span class="dice" id="diceShow">—</span>
+        </div>
+      </div>
+
+      <div class="player-row">
+        <div style="display:flex;flex-direction:column;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="token green"></div>
+            <div><strong>Игрок 1</strong> <div class="muted">зелёный</div></div>
+          </div>
+          <div style="margin-top:6px;">Очки: <span id="score0" class="score">0</span></div>
+        </div>
+
+        <div style="margin-left:18px; display:flex;flex-direction:column;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <div class="token red"></div>
+            <div><strong>Игрок 2</strong> <div class="muted">красный</div></div>
+          </div>
+          <div style="margin-top:6px;">Очки: <span id="score1" class="score">0</span></div>
+        </div>
+      </div>
+
+      <div class="log" id="log">
+        <div>Игра готова. Нажми «Бросить кубик», чтобы начать.</div>
+      </div>
+
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card" style="margin-top:10px;">
+      <div style="font-weight:800; margin-bottom:8px; color:var(--accent)">Вопросы, вставленные в игру</div>
+      <div class="muted">Ниже — набор вопросов уровней 1 и 3, которые используются в игре.</div>
+      <ul style="margin-top:8px;">
+        <li><b>Уровень 1 (факты):</b>
+          <ol>
+            <li>Кто стал императрицей после смерти Петра I в 1725 г.? → <em>Екатерина I</em></li>
+            <li>Кто был регентом при малолетнем императоре Иоанне VI Антоновиче? → <em>Э.И. Бирон</em></li>
+            <li>В каком году Елизавета Петровна взошла на престол? → <em>1741</em></li>
+          </ol>
+        </li>
+        <li style="margin-top:6px;"><b>Уровень 3 (развернутый анализ / баталии):</b>
+          <ol>
+            <li>Верно ли, что все императоры в этот период были «марионетками» приближённых? Аргументируйте. → <em>Частично верно: многие зависели от гвардии и фаворитов (Бирон, Миних, Орловы)</em></li>
+            <li>Какой из дворцовых переворотов был самым бескровным? → <em>Восшествие Елизаветы Петровны (1741)</em></li>
+            <li>Кто из правителей этого периода первым отменил внутренние таможенные пошлины? → <em>Елизавета Петровна</em></li>
+          </ol>
+        </li>
+      </ul>
+      <div class="muted" style="margin-top:8px">Совет: можно расширять списки вопросов — добавляй сюда другие факты и сложные вопросы.</div>
+    </div>
+
+    <footer>Сохрани файл как <code>game.html</code> и открывай в браузере. Игра — локальная демоверсия.</footer>
+  </div>
+</div>
+
+<!-- Modal for question / battle -->
+<div class="modal-back" id="modalBack">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="modalTitle">Вопрос</h3>
+    <div id="modalQuestion" style="font-weight:700; margin-top:6px;"></div>
+    <div id="modalHelp" class="muted"></div>
+    <input id="modalAnswer" class="answer" placeholder="Введите ответ или выберите вариант..." />
+    <div style="margin-top:12px; display:flex; gap:8px; justify-content:flex-end;">
+      <button id="showAnsBtn" class="smallbtn">Показать правильный ответ</button>
+      <button id="checkBtn" class="btn">Проверить ответ</button>
+      <button id="closeModal" class="smallbtn">Закрыть</button>
+    </div>
+    <div id="modalExtra" style="margin-top:8px; color:#444; font-size:14px;"></div>
+  </div>
+</div>
+
+<script>
+/* ========== Настройка поля и клеток ========== */
+const boardGrid = document.getElementById('boardGrid');
+
+// Определяем точки (координаты центра клеток) вручную для удобства (простой трек).
+// Здесь 24 клетки по периметру прямоугольника + 4 центра (всего 28). Можно изменить.
+const cells = [];
+const cellSize = 80;
+const boardWidth = 740, boardHeight = 520;
+const padding = 12;
+
+// создадим внешнюю рамку: по верхней стороне 7 клеток, справа 4, снизу 7, слева 4 => 22
+// добавим внутреннюю дорожку (6) — всего 28.
+const positions = [];
+
+// верх (7)
+for(let i=0;i<7;i++){
+  positions.push({x: 20 + i*100, y: 20});
+}
+// правая сторона (4)
+for(let i=1;i<=4;i++){
+  positions.push({x: 20 + 6*100, y: 20 + i*100});
+}
+// низ (7)
+for(let i=6;i>=0;i--){
+  positions.push({x: 20 + i*100, y: 20 + 5*100});
+}
+// левая сторона (4)
+for(let i=4;i>=1;i--){
+  positions.push({x: 20, y: 20 + i*100});
+}
+// внутренние клетки (4 по центру сверху->вниз->середина->низ)
+positions.push({x: 160, y: 160});
+positions.push({x: 260, y: 160});
+positions.push({x: 360, y: 160});
+positions.push({x: 460, y: 160});
+positions.push({x: 360, y: 260});
+positions.push({x: 260, y: 260});
+
+// Урезаем или оставляем первые 28 позиций
+while(positions.length>28) positions.pop();
+
+// Создадим DOM-клетки
+positions.forEach((p, idx)=>{
+  const el = document.createElement('div');
+  el.className = 'cell' + ((idx===0)?' start':'') + ((idx===positions.length-1)?' finish':'') ;
+  el.dataset.index = idx;
+  el.style.left = (p.x)+'px';
+  el.style.top = (p.y)+'px';
+  // отмечаем некоторые клетки как вопросные (вручную для примера)
+  // расставим вопросы уровня 1 на ранних клетках, уровня 3 — на более важных
+  const qType = (idx===0)?'start':(idx===positions.length-1)?'finish': ( [2,4,6,8,11,14,17,20,23].includes(idx) ? 'q1' : ( [5,9,13,16,19,22].includes(idx) ? 'q3' : '') );
+  if(qType==='q1'){ el.classList.add('question'); el.innerHTML = '<div>?</div><div style="font-size:11px">Факт</div>'; el.dataset.q='1'; }
+  else if(qType==='q3'){ el.classList.add('question'); el.innerHTML = '<div>?</div><div style="font-size:11px">Анализ</div>'; el.dataset.q='3'; }
+  else if(idx===0) { el.innerHTML = '<div style="font-size:14px">СТАРТ</div>'; }
+  else if(idx===positions.length-1) { el.classList.add('finish'); el.innerHTML = '<div style="font-size:14px">ФИНИШ</div>'; }
+  else { el.innerHTML = idx; }
+  boardGrid.appendChild(el);
+  cells.push({el, x:p.x, y:p.y, q: el.dataset.q || ''});
+});
+
+/* ========== Вопросы ========== */
+// вопрос-объекты: {q:'1'|'3', text:'', answer:'', type:'text'|'exact'|'explain'}
+const questionsLevel1 = [
+  {text:'Кто стал императрицей после смерти Петра I в 1725 г.?', answer:'екатерина i', type:'exact'},
+  {text:'Кто был регентом при малолетнем императоре Иоанне VI Антоновиче?', answer:'э.и. бирон', type:'exact'},
+  {text:'В каком году Елизавета Петровна взошла на престол?', answer:'1741', type:'exact'}
+];
+const questionsLevel3 = [
+  {text:'Верно ли, что все императоры в этот период были «марионетками» приближённых? Аргументируйте.', answer:'частично верно', type:'explain'},
+  {text:'Какой из дворцовых переворотов был самым бескровным?', answer:'восшествие елизаветы петровны', type:'exact'},
+  {text:'Кто из правителей этого периода первым отменил внутренние таможенные пошлины?', answer:'елизавета петровна', type:'exact'}
+];
+
+// helper: взять случайный вопрос по уровню
+function pickQuestion(level){
+  if(level==='1') return JSON.parse(JSON.stringify( questionsLevel1[Math.floor(Math.random()*questionsLevel1.length)] ));
+  if(level==='3') return JSON.parse(JSON.stringify( questionsLevel3[Math.floor(Math.random()*questionsLevel3.length)] ));
+  return null;
+}
+
+/* ========== Игровая логика ========== */
+const players = [
+  {id:0, name:'Игрок 1', color:'green', pos:0, score:0},
+  {id:1, name:'Игрок 2', color:'red', pos:0, score:0}
+];
+let current = 0;
+const pieceEls = [ document.getElementById('piece-0'), document.getElementById('piece-1') ];
+const diceShow = document.getElementById('diceShow');
+const rollBtn = document.getElementById('rollBtn');
+const logEl = document.getElementById('log');
+const currentPlayerName = document.getElementById('currentPlayer');
+const scoreEls = [ document.getElementById('score0'), document.getElementById('score1') ];
+
+function log(text){
+  const d = document.createElement('div');
+  d.textContent = text;
+  logEl.prepend(d);
+}
+
+// позиционирование фишек по центру клетки
+function updatePieces(){
+  players.forEach((p,i)=>{
+    const pos = cells[p.pos];
+    if(!pos) return;
+    pieceEls[i].style.left = (pos.x + cellSize/2) + 'px';
+    pieceEls[i].style.top = (pos.y + cellSize/2 + (i*20)) + 'px'; // смещение чтобы не накладывались
+  });
+}
+updatePieces();
+updateUI();
+
+function updateUI(){
+  currentPlayerName.textContent = `Игрок ${current+1} (${players[current].color})`;
+  scoreEls.forEach((el, i)=> el.textContent = players[i].score);
+}
+
+// бросить кубик
+function rollDice(){
+  rollBtn.disabled = true;
+  let animCount = 8;
+  let val = 1;
+  const t = setInterval(()=>{
+    val = Math.floor(Math.random()*6)+1;
+    diceShow.textContent = val;
+    animCount--;
+    if(animCount<=0){
+      clearInterval(t);
+      finalizeRoll(val);
+    }
+  },80);
+}
+
+function finalizeRoll(steps){
+  const pl = players[current];
+  const old = pl.pos;
+  pl.pos += steps;
+  if(pl.pos >= cells.length) pl.pos = cells.length-1; // не выходить за финиш
+  log(`${pl.name} бросил кубик: ${steps}. Перемещается с ${old} на ${pl.pos}.`);
+  // плавный переход (простая анимация)
+  const frames = 10;
+  const startPos = old;
+  let f=0;
+  const anim = setInterval(()=>{
+    f++;
+    const intermediate = startPos + ( (pl.pos - startPos) * (f/frames) );
+    // округляем для позиции отображения
+    const idx = Math.round(intermediate);
+    pieceEls[current].style.left = (cells[idx].x + cellSize/2) + 'px';
+    pieceEls[current].style.top = (cells[idx].y + cellSize/2 + (current*20)) + 'px';
+    if(f>=frames){
+      clearInterval(anim);
+      afterMove(pl.pos);
+    }
+  },40);
+}
+
+// после перемещения — проверить клетку
+function afterMove(index){
+  const square = cells[index];
+  // если на клетке вопрос — открыть модал
+  if(square.q === '1' || square.q === 'q1'){
+    askQuestion('1');
+  } else if(square.q === '3' || square.q === 'q3'){
+    askQuestion('3');
+  } else {
+    // нет вопроса — переключаем ход или проверяем баталию
+    checkBattle();
+    nextTurn();
+  }
+}
+
+// проверка: если оба на одной клетке — баталия
+function checkBattle(){
+  const p0 = players[0].pos;
+  const p1 = players[1].pos;
+  if(p0 === p1){
+    log('Игроки встретились! Начинается историческая баталия!');
+    startBattle(p0);
+    return true;
+  }
+  return false;
+}
+
+/* ========== Модал с вопросом ========== */
+const modalBack = document.getElementById('modalBack');
+const modalQuestion = document.getElementById('modalQuestion');
+const modalTitle = document.getElementById('modalTitle');
+const modalAnswer = document.getElementById('modalAnswer');
+const checkBtn = document.getElementById('checkBtn');
+const closeModal = document.getElementById('closeModal');
+const showAnsBtn = document.getElementById('showAnsBtn');
+const modalHelp = document.getElementById('modalHelp');
+const modalExtra = document.getElementById('modalExtra');
+
+let currentQuestion = null;
+let currentQLevel = null;
+let questionCallback = null;
+
+function askQuestion(level, cb){
+  currentQLevel = level;
+  currentQuestion = pickQuestion(level);
+  modalTitle.textContent = 'Вопрос (уровень ' + level + ')';
+  modalQuestion.textContent = currentQuestion.text;
+  modalAnswer.value = '';
+  modalAnswer.placeholder = level==='1' ? 'Введите краткий ответ (факт)' : 'Дай развёрнутый ответ (или введите коротко)';
+  modalHelp.textContent = level==='3' ? 'Это сложный вопрос — можно показать правильный ответ и получить меньше очков.' : '';
+  modalExtra.textContent = '';
+  questionCallback = cb || null;
+  modalBack.style.display = 'flex';
+  // фокус на инпуте
+  setTimeout(()=> modalAnswer.focus(),80);
+}
+
+function closeQuestion(){
+  modalBack.style.display = 'none';
+  questionCallback = null;
+  rollBtn.disabled = false;
+}
+
+// проверка ответа (упрощённо)
+checkBtn.addEventListener('click', ()=>{
+  const answer = (modalAnswer.value || '').trim().toLowerCase();
+  if(!currentQuestion){ closeQuestion(); return; }
+  if(currentQuestion.type === 'exact'){
+    if(answer === currentQuestion.answer.toLowerCase()){
+      handleCorrectAnswer();
+    } else {
+      handleWrongAnswer();
+    }
+  } else if(currentQuestion.type === 'explain'){
+    // для объяснений — если игрок начал ввод, даём частичное принятие,
+    // но также показываем эталонный ответ. Здесь автоматическая проверка невозможна —
+    // дадим возможность игроку себе самому засчитать (для упрощения).
+    modalExtra.innerHTML = '<div style="color:#555">Это развёрнутый вопрос. Нажми «Показать правильный ответ», если хочешь свериться.</div>';
+    // пока считаем, что ответ требует ручной модерации: спросим у игрока — принимаем?
+    const accept = confirm('Это развернутый вопрос. Нажми OK, если считаешь свой ответ зачтённым (или нажми Отмена, чтобы посмотреть правильный ответ).');
+    if(accept){
+      handleCorrectAnswer();
+    } else {
+      modalExtra.innerHTML = '<div style="margin-top:8px;"><strong>Пример ответа:</strong> ' + currentQuestion.answer + '</div>';
+    }
+  } else {
+    handleWrongAnswer();
+  }
+});
+
+showAnsBtn.addEventListener('click', ()=>{
+  if(!currentQuestion) return;
+  modalExtra.innerHTML = '<div style="margin-top:8px;color:#333;"><strong>Правильный ответ:</strong> ' + currentQuestion.answer + '</div>';
+});
+
+closeModal.addEventListener('click', ()=>{ closeQuestion(); nextTurn(); });
+
+function handleCorrectAnswer(){
+  players[current].score += (currentQLevel==='1'?1:3);
+  updateUI();
+  log(`Игрок ${current+1} правильно ответил: +${currentQLevel==='1'?1:3} очк.`);
+  modalExtra.innerHTML = '<div style="color:green;margin-top:8px;">Правильно! Очки засчитаны.</div>';
+  setTimeout(()=>{
+    closeQuestion();
+    // после ответа — проверяем баталию (если оба на одной клетке)
+    if(!checkBattle()) nextTurn();
+  },700);
+}
+
+function handleWrongAnswer(){
+  log(`Игрок ${current+1} дал неверный ответ.`);
+  modalExtra.innerHTML = '<div style="color:#a33;margin-top:8px;">Неверно. Правильный ответ: <strong>' + currentQuestion.answer + '</strong></div>';
+  setTimeout(()=>{
+    closeQuestion();
+    if(!checkBattle()) nextTurn();
+  },900);
+}
+
+/* ========== Баталия (простая реализация) ========== */
+function startBattle(cellIndex){
+  // Баталия: каждому даём по одному вопросу уровня 3. Побеждает тот, кто ответил верно.
+  // Если оба правы/оба нет — ничья.
+  // очередь начинает игрок, который на очереди (current).
+  rollBtn.disabled = true;
+  // спросим первый вопрос первому игроку
+  const pA = current;
+  const pB = 1 - current;
+  log(`Битва: сначала отвечает Игрок ${pA+1}, затем Игрок ${pB+1}.`);
+  // функция задаёт вопрос данному игроку и возвращает промис, который резолвится в true/false
+  const askFor = (pid) => {
+    return new Promise((res)=>{
+      current = pid;
+      updateUI();
+      askQuestion('3', (ok)=>{ res(ok); });
+      // модификация: override checkBtn handler temporarily
+      const origHandler = checkBtn.onclick;
+      checkBtn.onclick = null;
+      // simpler: reuse existing checkBtn listener by intercepting handleCorrectAnswer/handleWrongAnswer via flags
+      // BUT для простоты: попросим игрока нажать "Проверить ответ" как обычно и затем в handleCorrectAnswer/handleWrongAnswer
+      // мы не имеем промис. Поэтому реализуем временный flow: вместо промис используем confirm prompt.
+      // (упрощение) — спросим: даёт ли игрок правильный ответ?
+      const ans = confirm(`Игрок ${pid+1} отвечает в баталии. Нажми OK, если ответ верный (эмулируем проверку), или Отмена — неверно.`);
+      res(ans);
+      // restore
+      checkBtn.onclick = origHandler;
+    });
+  };
+
+  // последовательность баталии
+  (async ()=>{
+    const a = await askFor(pA);
+    const b = await askFor(pB);
+    // решаем победителя
+    if(a && !b){
+      log(`Игрок ${pA+1} победил в баталии!`);
+      players[pA].score += 2;
+      // отбросим соперника назад на 1 клетку (если можно)
+      if(players[pB].pos>0) players[pB].pos = Math.max(0, players[pB].pos - 1);
+    } else if(!a && b){
+      log(`Игрок ${pB+1} победил в баталии!`);
+      players[pB].score += 2;
+      if(players[pA].pos>0) players[pA].pos = Math.max(0, players[pA].pos - 1);
+    } else {
+      log('Баталия окончилась вничью. Никто не получает преимуществ.');
+    }
+    updatePieces();
+    updateUI();
+    rollBtn.disabled = false;
+    // после баталии — ход у следующего игрока (след по очереди)
+    current = (current+1) % players.length;
+    updateUI();
+  })();
+}
+
+/* ========== Переход хода ========== */
+function nextTurn(){
+  current = (current + 1) % players.length;
+  updateUI();
+  rollBtn.disabled = false;
+}
+
+/* ========== События UI ========== */
+rollBtn.addEventListener('click', ()=>{
+  rollDice();
+});
+
+modalBack.addEventListener('click', (e)=>{
+  if(e.target === modalBack){
+    closeQuestion();
+    nextTurn();
+  }
+});
+
+/* ========== Инициализация стартов ========== */
+// располагаем фишки в начале (старт расположен в cells[0])
+players.forEach((p,i)=> { p.pos = 0; pieceEls[i].style.left = (cells[0].x + cellSize/2) + 'px'; pieceEls[i].style.top = (cells[0].y + cellSize/2 + (i*20)) + 'px'; });
+updateUI();
+log('Поля готовы. Удачи!');
+
+</script>
+</body>
+</html>
